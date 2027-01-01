@@ -1,18 +1,18 @@
 {
- "name": "BlankCarrier",
- "description": "Empties the status bar carrier/operator name on every line.",
+ "name": "CarrierHider",
+ "description": "Blanks the carrier name in the status bar, automatically.",
  "packages": [
   {
-   "id": "com.example.blankcarrier",
-   "name": "BlankCarrier",
-   "version": "1.0",
-   "author": "you, after the Cyanide carrier_alias mechanism",
+   "id": "local.carrierhider",
+   "name": "CarrierHider",
+   "version": "2.0",
+   "author": "you",
    "section": "Status Bar",
-   "description": "Blanks the carrier name shown in the status bar, automatically, for every SIM/eSIM line - no settings to fill in.",
+   "description": "Blanks the carrier name shown in the status bar, on every line, automatically. Proven-safe hook point (no SpringBoard crash): STStatusBarDataCellularEntry.string/crossfadeString, never operatorBundleChange:.",
    "prefs": [
-    { "kind": "note", "title": "No settings: every carrier name is blanked automatically. Respring to restore the real names." }
+    { "key": "debug", "title": "Log what gets blanked", "kind": "switch", "default": false }
    ],
-   "script": "// BlankCarrier - empties the status bar's carrier/operator name, on every line, automatically.\n// Same mechanism as the Cyanide carrier_alias tweak: STTelephonySubscriptionContext's\n// -setStatusBarImages: is fed the list SystemStatusServer later matches a carrier name\n// against to decide the shown text. Instead of freezing the setter and writing our own\n// parallel rule set, we just intercept every call to it and blank each entry's shown name\n// before letting the real call through - so it applies immediately, and again on any\n// later rebuild (bundle reload, eSIM change, etc.) since the hook fires every time.\nhook(\"STTelephonySubscriptionContext\", \"setStatusBarImages:\", (self, orig, images) => {\n  const blanked = (images || []).map(rule => {\n    const r = Object.assign({}, rule);\n    r.StatusBarCarrierName = \"\";           // empty string, not \" \" - a real space still reserves a label\n    return r;\n  });\n  // belt-and-braces: covers a name that for some reason isn't already in the bundle's own list\n  blanked.push({ CarrierName: \"\", StatusBarCarrierName: \"\", AllowPrefixMatching: \"1\" });\n  orig(blanked);\n});\n"
+   "script": "(() => {\n  // Stable guard (not version-numbered): re-running start() after an edit must not stack a second hook on\n  // top of an earlier one that is still installed in SpringBoard until the next respring.\n  if (globalThis.__carrierHider) { if (pref(\"debug\")) log(\"CarrierHider: already hooked\"); return; }\n  globalThis.__carrierHider = true;\n\n  let on = true;\n  const BLANK = \"\";  // empty string, not \" \" - the thing that was asked for\n\n  // NEVER call operatorBundleChange: here - an earlier version did, and it crashed SpringBoard\n  // (see the jinsb log: \"SpringBoard ended while this tweak was calling operatorBundleChange:\").\n  // Hooking the getters below changes only what's displayed; it never touches SpringBoard's own\n  // carrier-name bookkeeping, so there is nothing for it to crash while recomputing.\n  function hookGetter(sel) {\n    if (!cls(\"STStatusBarDataCellularEntry\")) { log(\"CarrierHider: no class STStatusBarDataCellularEntry\"); return; }\n    const ok = hook(\"STStatusBarDataCellularEntry\", sel, (self, orig) => {\n      const v = orig();\n      if (!on) return v;\n      if (pref(\"debug\") && v !== undefined && String(v).length) log(\"CarrierHider: blanking \\\"\" + v + \"\\\"\");\n      return BLANK;\n    });\n    if (ok === false) log(\"CarrierHider: hook false STStatusBarDataCellularEntry.\" + sel);\n  }\n\n  hookGetter(\"string\");\n  hookGetter(\"crossfadeString\");\n  // badgeString is the 5G/LTE network-type badge, not the carrier name - left alone on purpose\n\n  log(\"CarrierHider: ready\");\n  onSwitch(state => { on = !!state; });\n})();\n"
   }
  ]
 }
