@@ -1,50 +1,23 @@
 {
- "name": "ClockTap",
- "description": "Lock screen clock tap",
+ "name": "CarrierHider",
+ "description": "Hide carrier name",
  "packages": [
   {
-   "id": "local.clocktap",
-   "name": "ClockTap",
+   "id": "local.carrierhider",
+   "name": "CarrierHider",
    "version": "1.0",
    "author": "me",
-   "section": "Lock Screen",
-   "description": "Tap the lock screen clock to open the Clock app. No manual unlock call: if the device is locked, the system's own Face ID / passcode gate is left to decide whether the app may open, the same way it does for a tapped notification.",
+   "section": "Status Bar",
+   "description": "Replaces the carrier name with a zero-width space, so it does not show in the status bar, Settings > About > Carrier, or Control Center.",
    "prefs": [
     {
-     "key": "top",
-     "title": "Area: top (%)",
-     "kind": "slider",
-     "default": 11,
-     "min": 0,
-     "max": 50,
-     "step": 1
-    },
-    {
-     "key": "bottom",
-     "title": "Area: bottom (%)",
-     "kind": "slider",
-     "default": 25,
-     "min": 5,
-     "max": 60,
-     "step": 1
-    },
-    {
-     "key": "side",
-     "title": "Area: side margin (%)",
-     "kind": "slider",
-     "default": 15,
-     "min": 0,
-     "max": 40,
-     "step": 1
-    },
-    {
      "key": "debug",
-     "title": "Log taps",
+     "title": "Log hooks",
      "kind": "switch",
      "default": true
     }
    ],
-   "script": "(() => {\n  // Tap the lock screen clock -> open Clock. No manual unlock call:\n  // the system's own lock-screen auth gate (Face ID / passcode) is left\n  // to handle the locked case, the same way it does for a tapped\n  // notification or a protected widget. The tap area is geometric\n  // (percent of screen), adjustable in settings.\n  const APP = \"com.apple.mobiletimer\";\n  let on = true, down = null, lastFire = 0;\n\n  const num = (key, def) => { const v = Number(pref(key)); return isFinite(v) && pref(key) !== null && pref(key) !== undefined ? v : def; };\n\n  function shared(name, sel) {\n    const c = cls(name);\n    if (!c || !c.respondsToSelector_(sel)) return null;\n    return c.call(sel);\n  }\n  function flag(obj, sel) { return !!(obj && obj.respondsToSelector_(sel) && Number(obj.call(sel))); }\n  const lockManager = () => shared(\"SBLockScreenManager\", \"sharedInstance\");\n  const uiLocked = () => flag(lockManager(), \"isUILocked\");\n  const coverVisible = () => flag(shared(\"SBCoverSheetPresentationManager\", \"sharedInstance\"), \"isVisible\");\n\n  function openClock() {\n    const app = shared(\"UIApplication\", \"sharedApplication\");\n    if (!app || !app.respondsToSelector_(\"launchApplicationWithIdentifier:suspended:\")) { log(\"ClockTap: no launch method\"); return; }\n    const wasLocked = uiLocked();\n    const result = app.launchApplicationWithIdentifier_suspended_(APP, false);\n    log(\"ClockTap: launch result \" + result + (wasLocked ? \" (was locked - watch for system auth prompt)\" : \" (was unlocked)\"));\n  }\n\n  function look(event) {\n    if (!on || Number(event.type()) !== 0) return;\n    const set = event.allTouches();\n    if (!set || Number(set.count()) !== 1) { down = null; return; }\n    const touch = set.anyObject();\n    if (!touch) return;\n    const phase = Number(touch.phase()), win = touch.window();\n    if (!win) return;\n    if (phase !== 0 && phase !== 3 && phase !== 4) return;\n    const p = touch.locationInView_(win), x = Number(p[0]), y = Number(p[1]), now = Date.now();\n    if (phase === 0) { down = { x, y, at: now }; return; }\n    const from = down; down = null;\n    if (phase === 4 || !from || now - from.at > 400) return;\n    if (Math.abs(x - from.x) > 14 || Math.abs(y - from.y) > 14) return;\n    if (now - lastFire < 1000) return;\n    if (!uiLocked() && !coverVisible()) return;\n    const px = 100 * x / device.width, py = 100 * y / device.height, side = num(\"side\", 15);\n    const hit = py >= num(\"top\", 11) && py <= num(\"bottom\", 25) && px >= side && px <= 100 - side;\n    if (pref(\"debug\")) log(\"ClockTap: tap x=\" + Math.round(px) + \"% y=\" + Math.round(py) + \"% \" + (hit ? \"HIT\" : \"miss\") + \" \" + String(win.class()));\n    if (!hit) return;\n    lastFire = now;\n    openClock();\n  }\n\n  const ok = hook(\"UIWindow\", \"sendEvent:\", (self, orig, event) => {\n    orig();\n    try { look(event); } catch (e) { log(\"ClockTap: \" + e); }\n  });\n  log(ok === false ? \"ClockTap: hook failed\" : \"ClockTap: ready\");\n  onSwitch(state => { on = state; down = null; });\n})();\n"
+   "script": "(() => {\n  function logm(m) { try { if (pref(\"debug\")) log(\"CarrierHider: \" + m); } catch (e) {} }\n\n  if (globalThis.__carrierHider) { logm(\"already hooked\"); return; }\n  globalThis.__carrierHider = true;\n\n  const BLANK = \"\\u200B\";\n  let on = true;\n\n  let hooked = 0;\n  const classes = [\"STTelephonySubscriptionInfo\", \"STTelephonySubscriptionContext\", \"CTXPCServiceSubscriptionInfo\"];\n  const sels = [\"operatorName\", \"shortLabel\", \"longLabel\"];\n  for (const c of classes) {\n    let exists = false;\n    try { exists = !!cls(c); } catch (e) {}\n    if (!exists) { logm(\"class missing: \" + c); continue; }\n    for (const s of sels) {\n      try {\n        const ok = hook(c, s, (self, orig) => {\n          const v = orig();\n          return on ? BLANK : v;\n        });\n        if (ok !== false) { hooked++; logm(\"hooked \" + c + \".\" + s); }\n        else logm(\"hook returned false: \" + c + \".\" + s);\n      } catch (e) { logm(\"err \" + c + \".\" + s + \": \" + e); }\n    }\n  }\n\n  // Fallback: hook the delegate callback if no getter hooked\n  if (hooked === 0) {\n    try {\n      if (cls(\"STTelephonyStateProvider\")) {\n        const ok2 = hook(\"STTelephonyStateProvider\", \"operatorNameChanged:name:\", (self, orig, ctx, name) => {\n          orig(ctx, on ? BLANK : name);\n        });\n        if (ok2 !== false) { hooked++; logm(\"hooked callback operatorNameChanged:name:\"); }\n      }\n    } catch (e) { logm(\"callback err: \" + e); }\n  }\n\n  // Force refresh so current labels update\n  try {\n    const mgr = cls(\"SBTelephonyManager\").sharedTelephonyManager();\n    if (mgr) {\n      const prov = mgr.telephonyStateProvider();\n      if (prov) {\n        const ctxCls = cls(\"CTXPCServiceSubscriptionContext\");\n        if (ctxCls && ctxCls.respondsToSelector_(\"contextWithSlot:\")) {\n          for (let i = 1; i <= 2; i++) {\n            try {\n              const slot = ctxCls.contextWithSlot_(i);\n              if (slot) prov.operatorBundleChange_(slot);\n            } catch (e) {}\n          }\n          logm(\"refresh sent\");\n        }\n      }\n    }\n  } catch (e) { logm(\"refresh err: \" + e); }\n\n  logm(\"done, hooked=\" + hooked);\n  onSwitch(state => { on = !!state; });\n})();\n"
   }
  ]
 }
