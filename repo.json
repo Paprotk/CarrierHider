@@ -5,10 +5,10 @@
   {
    "id": "local.carrierhider",
    "name": "CarrierHider",
-   "version": "1.1",
+   "version": "1.2",
    "author": "me",
    "section": "Status Bar",
-   "description": "Hides the carrier name in the status bar / Control Center by blanking STUIStatusBarCellularItem.carrierName. UI-only, does not touch telephony.",
+   "description": "Hides the carrier name in the status bar by blanking STStatusBarDataCellularEntry string / crossfadeString. UI-only, does not touch telephony.",
    "prefs": [
     {
      "key": "debug",
@@ -17,7 +17,7 @@
      "default": true
     }
    ],
-   "script": "(() => {\n  function logm(m) { try { if (pref(\"debug\")) log(\"CarrierHider: \" + m); } catch (e) {} }\n  if (globalThis.__carrierHiderSafe) { logm(\"already hooked\"); return; }\n  globalThis.__carrierHiderSafe = true;\n\n  const BLANK = \"\\u200B\";\n  let on = true;\n  let hooked = 0;\n\n  function hookGetter(clsName, sel) {\n    try {\n      if (!cls(clsName)) { logm(\"no class \" + clsName); return; }\n      const ok = hook(clsName, sel, (self, orig) => {\n        const v = orig();\n        if (!on) return v;\n        return BLANK;\n      });\n      if (ok !== false) { hooked++; logm(\"hooked \" + clsName + \".\" + sel); }\n      else logm(\"hook false \" + clsName + \".\" + sel);\n    } catch (e) { logm(\"err \" + clsName + \".\" + sel + \": \" + e); }\n  }\n\n  const classes = [\n    \"STUIStatusBarCellularItem\",\n    \"STUIStatusBarCellularCondensedItem\",\n    \"STUIStatusBarCellularExpandedItem\",\n    \"STUIStatusBarCellularSmallItem\",\n    \"STUIStatusBarCarrierItem\",\n    \"STUIStatusBarCarrierView\"\n  ];\n  for (const c of classes) hookGetter(c, \"carrierName\");\n\n  // Safe UI refresh: ask existing status bars to redraw. No telephony calls.\n  function refreshBars() {\n    const barClasses = [\"STUIStatusBar\", \"STUIStatusBarView\"];\n    for (const bc of barClasses) {\n      try {\n        if (!cls(bc)) continue;\n        const bars = views(bc);\n        logm(bc + \" instances: \" + bars.length);\n        for (const bar of bars) {\n          try {\n            if (bar.respondsToSelector_(\"setNeedsUpdate\")) bar.setNeedsUpdate();\n            else if (bar.respondsToSelector_(\"updateDisplay\")) bar.updateDisplay();\n            else if (bar.respondsToSelector_(\"setNeedsLayout\")) bar.setNeedsLayout();\n            if (bar.respondsToSelector_(\"layoutIfNeeded\")) bar.layoutIfNeeded();\n          } catch (e) { logm(\"bar refresh err: \" + e); }\n        }\n      } catch (e) { logm(\"bars err \" + bc + \": \" + e); }\n    }\n  }\n\n  refreshBars();\n  after(0.3, refreshBars);\n\n  logm(\"done, hooked=\" + hooked);\n  onSwitch(state => { on = !!state; });\n})();\n"
+   "script": "(() => {\n  function logm(m) { try { if (pref(\"debug\")) log(\"CarrierHider: \" + m); } catch (e) {} }\n  if (globalThis.__carrierHiderV12) { logm(\"already hooked\"); return; }\n  globalThis.__carrierHiderV12 = true;\n\n  const BLANK = \"\\u200B\";\n  let on = true;\n  let hooked = 0;\n\n  function hookGetter(clsName, sel) {\n    try {\n      if (!cls(clsName)) { logm(\"no class \" + clsName); return; }\n      const ok = hook(clsName, sel, (self, orig) => {\n        const v = orig();\n        if (!on) return v;\n        if (v === null || v === undefined) return v;\n        return BLANK;\n      });\n      if (ok !== false) { hooked++; logm(\"hooked \" + clsName + \".\" + sel); }\n      else logm(\"hook false \" + clsName + \".\" + sel);\n    } catch (e) { logm(\"err \" + clsName + \".\" + sel + \": \" + e); }\n  }\n\n  hookGetter(\"STStatusBarDataCellularEntry\", \"string\");\n  hookGetter(\"STStatusBarDataCellularEntry\", \"crossfadeString\");\n  hookGetter(\"STStatusBarDataCellularEntry\", \"badgeString\");\n\n  // 若要更彻底，也可 hook STStatusBarData 的 cellularEntry / secondaryCellularEntry 返回值里的 string，\n  // 但通常上面两个 getter 已足够。\n\n  logm(\"done, hooked=\" + hooked + \" (no operatorBundleChange call)\");\n  onSwitch(state => { on = !!state; });\n})();\n"
   }
  ]
 }
