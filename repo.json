@@ -1,14 +1,14 @@
 {
  "name": "CarrierHider",
- "description": "Hide carrier name",
+ "description": "Hide carrier name in status bar",
  "packages": [
   {
    "id": "local.carrierhider",
    "name": "CarrierHider",
-   "version": "1.0",
+   "version": "1.1",
    "author": "me",
    "section": "Status Bar",
-   "description": "Replaces the carrier name with a zero-width space, so it does not show in the status bar, Settings > About > Carrier, or Control Center.",
+   "description": "Hides the carrier name in the status bar / Control Center by blanking STUIStatusBarCellularItem.carrierName. UI-only, does not touch telephony.",
    "prefs": [
     {
      "key": "debug",
@@ -17,7 +17,7 @@
      "default": true
     }
    ],
-   "script": "(() => {\n  function logm(m) { try { if (pref(\"debug\")) log(\"CarrierHider: \" + m); } catch (e) {} }\n\n  if (globalThis.__carrierHider) { logm(\"already hooked\"); return; }\n  globalThis.__carrierHider = true;\n\n  const BLANK = \"\\u200B\";\n  let on = true;\n\n  let hooked = 0;\n  const classes = [\"STTelephonySubscriptionInfo\", \"STTelephonySubscriptionContext\", \"CTXPCServiceSubscriptionInfo\"];\n  const sels = [\"operatorName\", \"shortLabel\", \"longLabel\"];\n  for (const c of classes) {\n    let exists = false;\n    try { exists = !!cls(c); } catch (e) {}\n    if (!exists) { logm(\"class missing: \" + c); continue; }\n    for (const s of sels) {\n      try {\n        const ok = hook(c, s, (self, orig) => {\n          const v = orig();\n          return on ? BLANK : v;\n        });\n        if (ok !== false) { hooked++; logm(\"hooked \" + c + \".\" + s); }\n        else logm(\"hook returned false: \" + c + \".\" + s);\n      } catch (e) { logm(\"err \" + c + \".\" + s + \": \" + e); }\n    }\n  }\n\n  // Fallback: hook the delegate callback if no getter hooked\n  if (hooked === 0) {\n    try {\n      if (cls(\"STTelephonyStateProvider\")) {\n        const ok2 = hook(\"STTelephonyStateProvider\", \"operatorNameChanged:name:\", (self, orig, ctx, name) => {\n          orig(ctx, on ? BLANK : name);\n        });\n        if (ok2 !== false) { hooked++; logm(\"hooked callback operatorNameChanged:name:\"); }\n      }\n    } catch (e) { logm(\"callback err: \" + e); }\n  }\n\n  // Force refresh so current labels update\n  try {\n    const mgr = cls(\"SBTelephonyManager\").sharedTelephonyManager();\n    if (mgr) {\n      const prov = mgr.telephonyStateProvider();\n      if (prov) {\n        const ctxCls = cls(\"CTXPCServiceSubscriptionContext\");\n        if (ctxCls && ctxCls.respondsToSelector_(\"contextWithSlot:\")) {\n          for (let i = 1; i <= 2; i++) {\n            try {\n              const slot = ctxCls.contextWithSlot_(i);\n              if (slot) prov.operatorBundleChange_(slot);\n            } catch (e) {}\n          }\n          logm(\"refresh sent\");\n        }\n      }\n    }\n  } catch (e) { logm(\"refresh err: \" + e); }\n\n  logm(\"done, hooked=\" + hooked);\n  onSwitch(state => { on = !!state; });\n})();\n"
+   "script": "(() => {\n  function logm(m) { try { if (pref(\"debug\")) log(\"CarrierHider: \" + m); } catch (e) {} }\n  if (globalThis.__carrierHiderSafe) { logm(\"already hooked\"); return; }\n  globalThis.__carrierHiderSafe = true;\n\n  const BLANK = \"\\u200B\";\n  let on = true;\n  let hooked = 0;\n\n  function hookGetter(clsName, sel) {\n    try {\n      if (!cls(clsName)) { logm(\"no class \" + clsName); return; }\n      const ok = hook(clsName, sel, (self, orig) => {\n        const v = orig();\n        if (!on) return v;\n        return BLANK;\n      });\n      if (ok !== false) { hooked++; logm(\"hooked \" + clsName + \".\" + sel); }\n      else logm(\"hook false \" + clsName + \".\" + sel);\n    } catch (e) { logm(\"err \" + clsName + \".\" + sel + \": \" + e); }\n  }\n\n  const classes = [\n    \"STUIStatusBarCellularItem\",\n    \"STUIStatusBarCellularCondensedItem\",\n    \"STUIStatusBarCellularExpandedItem\",\n    \"STUIStatusBarCellularSmallItem\",\n    \"STUIStatusBarCarrierItem\",\n    \"STUIStatusBarCarrierView\"\n  ];\n  for (const c of classes) hookGetter(c, \"carrierName\");\n\n  // Safe UI refresh: ask existing status bars to redraw. No telephony calls.\n  function refreshBars() {\n    const barClasses = [\"STUIStatusBar\", \"STUIStatusBarView\"];\n    for (const bc of barClasses) {\n      try {\n        if (!cls(bc)) continue;\n        const bars = views(bc);\n        logm(bc + \" instances: \" + bars.length);\n        for (const bar of bars) {\n          try {\n            if (bar.respondsToSelector_(\"setNeedsUpdate\")) bar.setNeedsUpdate();\n            else if (bar.respondsToSelector_(\"updateDisplay\")) bar.updateDisplay();\n            else if (bar.respondsToSelector_(\"setNeedsLayout\")) bar.setNeedsLayout();\n            if (bar.respondsToSelector_(\"layoutIfNeeded\")) bar.layoutIfNeeded();\n          } catch (e) { logm(\"bar refresh err: \" + e); }\n        }\n      } catch (e) { logm(\"bars err \" + bc + \": \" + e); }\n    }\n  }\n\n  refreshBars();\n  after(0.3, refreshBars);\n\n  logm(\"done, hooked=\" + hooked);\n  onSwitch(state => { on = !!state; });\n})();\n"
   }
  ]
 }
