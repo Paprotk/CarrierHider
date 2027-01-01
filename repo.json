@@ -1,23 +1,18 @@
 {
- "name": "CarrierHider",
- "description": "Hide carrier name in status bar",
+ "name": "BlankCarrier",
+ "description": "Empties the status bar carrier/operator name on every line.",
  "packages": [
   {
-   "id": "local.carrierhider",
-   "name": "CarrierHider",
-   "version": "1.3",
-   "author": "me",
+   "id": "com.example.blankcarrier",
+   "name": "BlankCarrier",
+   "version": "1.0",
+   "author": "you, after the Cyanide carrier_alias mechanism",
    "section": "Status Bar",
-   "description": "Hides the carrier name in the status bar by blanking STStatusBarDataCellularEntry string/crossfadeString only when a real carrier name is present. System/empty strings (No Service, Searching, Airplane Mode) pass through, so airplane mode toggles stay stable.",
+   "description": "Blanks the carrier name shown in the status bar, automatically, for every SIM/eSIM line - no settings to fill in.",
    "prefs": [
-    {
-     "key": "debug",
-     "title": "Log hooks",
-     "kind": "switch",
-     "default": true
-    }
+    { "kind": "note", "title": "No settings: every carrier name is blanked automatically. Respring to restore the real names." }
    ],
-   "script": "(() => {\n  function logm(m) { try { if (pref(\"debug\")) log(\"CarrierHider: \" + m); } catch (e) {} }\n  if (globalThis.__carrierHiderV13) { logm(\"already hooked\"); return; }\n  globalThis.__carrierHiderV13 = true;\n\n  const BLANK = \"\\u200B\";\n  let on = true;\n\n  const SYSTEM_STRINGS = [\n    \"\", \"No Service\", \"No SIM\", \"Searching\", \"Searching…\", \"SOS\", \"SOS Only\",\n    \"Airplane Mode\", \"No Network\", \"Emergency Calls Only\", \"Emergency Only\",\n    \"iPhone\", \"iPad\"\n  ];\n\n  function shouldBlank(v) {\n    if (v === null || v === undefined) return false;\n    const s = String(v);\n    if (s.length === 0) return false;\n    for (let i = 0; i < SYSTEM_STRINGS.length; i++) {\n      if (s === SYSTEM_STRINGS[i]) return false;\n    }\n    if (s === BLANK) return false;\n    return true;\n  }\n\n  function hookGetter(clsName, sel) {\n    try {\n      if (!cls(clsName)) { logm(\"no class \" + clsName); return; }\n      const ok = hook(clsName, sel, (self, orig) => {\n        const v = orig();\n        if (!on) return v;\n        if (!shouldBlank(v)) return v;\n        return BLANK;\n      });\n      if (ok !== false) logm(\"hooked \" + clsName + \".\" + sel);\n      else logm(\"hook false \" + clsName + \".\" + sel);\n    } catch (e) { logm(\"err \" + clsName + \".\" + sel + \": \" + e); }\n  }\n\n  hookGetter(\"STStatusBarDataCellularEntry\", \"string\");\n  hookGetter(\"STStatusBarDataCellularEntry\", \"crossfadeString\");\n  // badgeString is usually the 5G/LTE badge; keep it commented to preserve network type indicator\n  // hookGetter(\"STStatusBarDataCellularEntry\", \"badgeString\");\n\n  logm(\"done (v1.3: blank only real carrier strings; empty/system pass through)\");\n  onSwitch(state => { on = !!state; });\n})();\n"
+   "script": "// BlankCarrier - empties the status bar's carrier/operator name, on every line, automatically.\n// Same mechanism as the Cyanide carrier_alias tweak: STTelephonySubscriptionContext's\n// -setStatusBarImages: is fed the list SystemStatusServer later matches a carrier name\n// against to decide the shown text. Instead of freezing the setter and writing our own\n// parallel rule set, we just intercept every call to it and blank each entry's shown name\n// before letting the real call through - so it applies immediately, and again on any\n// later rebuild (bundle reload, eSIM change, etc.) since the hook fires every time.\nhook(\"STTelephonySubscriptionContext\", \"setStatusBarImages:\", (self, orig, images) => {\n  const blanked = (images || []).map(rule => {\n    const r = Object.assign({}, rule);\n    r.StatusBarCarrierName = \"\";           // empty string, not \" \" - a real space still reserves a label\n    return r;\n  });\n  // belt-and-braces: covers a name that for some reason isn't already in the bundle's own list\n  blanked.push({ CarrierName: \"\", StatusBarCarrierName: \"\", AllowPrefixMatching: \"1\" });\n  orig(blanked);\n});\n"
   }
  ]
 }
