@@ -1,18 +1,16 @@
 {
- "name": "CarrierHider",
- "description": "Blanks the carrier name in the status bar, automatically.",
- "packages": [
-  {
-   "id": "local.carrierhider",
-   "name": "CarrierHider",
-   "version": "2.0",
-   "author": "you",
-   "section": "Status Bar",
-   "description": "Blanks the carrier name shown in the status bar, on every line, automatically. Proven-safe hook point (no SpringBoard crash): STStatusBarDataCellularEntry.string/crossfadeString, never operatorBundleChange:.",
-   "prefs": [
-    { "key": "debug", "title": "Log what gets blanked", "kind": "switch", "default": false }
-   ],
-   "script": "(() => {\n  // Stable guard (not version-numbered): re-running start() after an edit must not stack a second hook on\n  // top of an earlier one that is still installed in SpringBoard until the next respring.\n  if (globalThis.__carrierHider) { if (pref(\"debug\")) log(\"CarrierHider: already hooked\"); return; }\n  globalThis.__carrierHider = true;\n\n  let on = true;\n  const BLANK = \"\";  // empty string, not \" \" - the thing that was asked for\n\n  // NEVER call operatorBundleChange: here - an earlier version did, and it crashed SpringBoard\n  // (see the jinsb log: \"SpringBoard ended while this tweak was calling operatorBundleChange:\").\n  // Hooking the getters below changes only what's displayed; it never touches SpringBoard's own\n  // carrier-name bookkeeping, so there is nothing for it to crash while recomputing.\n  function hookGetter(sel) {\n    if (!cls(\"STStatusBarDataCellularEntry\")) { log(\"CarrierHider: no class STStatusBarDataCellularEntry\"); return; }\n    const ok = hook(\"STStatusBarDataCellularEntry\", sel, (self, orig) => {\n      const v = orig();\n      if (!on) return v;\n      if (pref(\"debug\") && v !== undefined && String(v).length) log(\"CarrierHider: blanking \\\"\" + v + \"\\\"\");\n      return BLANK;\n    });\n    if (ok === false) log(\"CarrierHider: hook false STStatusBarDataCellularEntry.\" + sel);\n  }\n\n  hookGetter(\"string\");\n  hookGetter(\"crossfadeString\");\n  // badgeString is the 5G/LTE network-type badge, not the carrier name - left alone on purpose\n\n  log(\"CarrierHider: ready\");\n  onSwitch(state => { on = !!state; });\n})();\n"
-  }
- ]
+  "name": "CarrierHider",
+  "description": "Blanks the carrier name in the status bar, automatically.",
+  "packages": [
+    {
+      "id": "local.carrierhider",
+      "name": "CarrierHider",
+      "version": "2.1",
+      "author": "you",
+      "section": "Status Bar",
+      "description": "Blanks the carrier name using always(), so the script is not called on every read.",
+      "prefs": [],
+      "script": "(() => {\n  if (globalThis.__carrierHider) return;\n  globalThis.__carrierHider = true;\n\n  for (const sel of [\"string\", \"crossfadeString\"]) {\n    const result = always(\"STStatusBarDataCellularEntry\", sel, 0);\n    log(\"CarrierHider: always \" + sel + \" -> \" + result);\n  }\n})();\n"
+    }
+  ]
 }
